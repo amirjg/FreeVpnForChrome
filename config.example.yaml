@@ -1,0 +1,33 @@
+# Shape of a single harvested node. harvest.js prints this filled in.
+# Verified as a working node type in mihomo / Karing / MetaCube.
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+
+dns:
+  enable: true
+  nameserver:
+    - 1.1.1.1
+    - 1.0.0.1
+
+proxies:
+  - name: "UV-RU Moscow"
+    type: http
+    server: sp-ru1.urban-vpn.com
+    port: 443
+    username: "PASTE_FROM_HARVEST"
+    password: "1"
+    tls: true
+    skip-cert-verify: true
+    sni: sp-ru1.urban-vpn.com
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - UV-RU Moscow
+
+rules:
+  - MATCH,PROXY
