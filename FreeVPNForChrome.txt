@@ -1,0 +1,790 @@
+Today, you're going to help me extract the structure of this vpn service i have. as you know, tough situation here in iran and lots of stuff are blocked. on my network, http+tls servers work decently. everything else has been going down one after another. 
+
+we have this vpn extension on chrome now, that uses my account. it has decent connectivity and servers work. desparate times call for desparate measures right? we have to use all these servers in a mihomo config file. let's see how it works and make it work as a config shall we?
+
+Let's do it. We'll use the same method as your earlier extractions, one step at a time.
+
+1. Get the server details. Open chrome://extensions, turn on Developer mode, click the extension's service worker, connect the VPN, and run this in the console:
+
+js
+chrome.proxy.settings.get({}, r => console.log(JSON.stringify(r.value, null, 2)));
+chrome.storage.local.get(null, d => Object.entries(d).forEach(([k, v]) => console.log(k, JSON.stringify(v).slice(0, 300))));
+
+The first shows the active proxy or PAC script. The second usually reveals the full server list.
+
+2. Get the login. Open chrome://net-export, set the capture mode to include raw bytes, and start logging. Then reconnect the VPN, load a site, stop, and run your Proxy-Authorization script on the log. If nothing matches, restart Chrome while it's still logging.
+
+3. Test one server before building anything:
+
+curl.exe -v --proxy https://HOST:PORT --proxy-user USER:PASS https://www.cloudflare.com/cdn-cgi/trace
+
+Look for two things:
+
+Exit location: the ip and loc lines show where you actually come out.
+TLS renegotiation: if the verbose output mentions it, a native mihomo http node will probably fail, and we should go straight to your Xray bridge.
+
+4. Build the config. If one node works, we generate the whole list and test it in bulk. I'll describe any changes to config.yaml for you to make.
+
+A pass on the PC while your other VPN is on doesn't prove the server is reachable over Zitel, so we'll also test from the modem before adding everything.
+
+Which extension is it? Send me its name and the output from step 1, with any tokens, passwords or email removed. Don't upload the net-export log, since it contains your cookies and login.
+
+allow pasting
+chrome.proxy.settings.get({}, r => console.log(JSON.stringify(r.value, null, 2)));
+chrome.storage.local.get(null, d => Object.entries(d).forEach(([k, v]) => console.log(k, JSON.stringify(v).slice(0, 300))));
+undefined
+VM39:1 {
+  "mode": "fixed_servers",
+  "rules": {
+    "bypassList": [
+      "*.falais.com",
+      "<local>",
+      "127.0.0.1",
+      "::1",
+      "localhost",
+      "flagcdn.com",
+      "docs.google.com"
+    ],
+    "singleProxy": {
+      "host": "146.70.52.62",
+      "port": 8081,
+      "scheme": "http"
+    }
+  }
+}
+VM39:2 anonymous "AMueShnMhG5ekIp5gjmGMM7SBFCKZYjc"
+VM39:2 custom_setting {"custom_geolocation":false,"disable_webRTC":false}
+VM39:2 evn_access_token "eyJ0eXAiOiJleHRlbnNpb25fYWNjZXNzIiwic3ViIjoiMTEyMjAwNTcwNTU5OTg1Mjg5NTIyIiwiZXh0ZW5zaW9uX2lkIjoiZmhoaGdra29lbWRkZ2tlb29hbGJmZmNtY2tubG9tYmMiLCJleHAiOjE3OTg1NDUxMjd9.mxmA6lFcrI-OrSJXqTNV7OIoEtLljDKiL7P2-CzNxtQ"
+VM39:2 evn_client_key "000d61b486d64dea991267edc080371a43d5146ca35949ca17ddbc1eaa686cb4"
+VM39:2 evn_user {"email":"amir.jalili4847@gmail.com","name":"amirjg","picture":"https://lh3.googleusercontent.com/a/ACg8ocJFrwELPFWS_EvXZ-pa4hlFLrkdCusC-pA6vUlvKBWm31GY4zo=s96-c","sub":"112200570559985289522"}
+VM39:2 falais_access_token {"expAccessToken":1797962250369,"token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiIsInppcCI6IkRFRiJ9.eJxVkFnLo0gYhf_K4PUnuFs29IVLFhNjEo1GHQap0jJqXMslJk3_9_GDZmDuinNOPTy8v6hyLKgflCzKAlYUhRYykNACkDANWKzQkBV5QUqzRMoy6osqhmEdTwTBhp675juBI_WDlRVZEYEkMl8UXro_gcRx30GDsv8vMgzHieCV9Pcv6onfKxFOYztgMmNC_f7ni2pfzfr68Y
+VM39:2 gforms_docs_flag_initial_data {"app_url":"https://docs.google.com/forms/u/0/?pli=1&authuser=0&usp=forms_web","boa_nnne_njjqin_hrs":"https://docs.google.com/picker?protocol=gadgets&parent=https://docs.google.com/relay.html&hostId=trix_forms-fonts&title=Fonts&hl=en&authuser=0&newDriveView=true&origin=https://docs.google.com&navHid
+VM39:2 proxy_auth "{\"username\":\"NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==\",\"password\":\"1\"}"
+VM39:2 proxy_tab "free"
+VM39:2 vpn_connect {"config":{"scope":"regular","value":{"mode":"fixed_servers","rules":{"bypassList":["*.falais.com","<local>","127.0.0.1","::1","localhost","flagcdn.com","docs.google.com"],"singleProxy":{"host":"146.70.52.62","port":8081,"scheme":"http"}}}},"country":{"country":"Russia","country_code":"ru"},"proxyId
+VM39:2 vpn_connect_success_count 9
+
+That was quick: the login is already in storage under proxy_auth, so you can skip the net-export step.
+
+First, secure the account. Your paste included access tokens, a client key, the proxy login and your email. Log out of the extension and back in, which may replace them, and redact those lines next time.
+
+The catch: this server is plain http, not HTTP+TLS. The login and each site's hostname cross the network unencrypted, so DPI can easily read and block them. It may work in Chrome right now, but test it before building on it.
+
+Step 1: test from the modem, over SSH. Use the fresh username from proxy_auth (the password was 1):
+
+sh
+curl -v -m 15 -x http://146.70.52.62:8081 -U 'USERNAME:1' https://www.youtube.com -o /dev/null
+200 on CONNECT, then a completed TLS handshake: it works.
+Reset or timeout after CONNECT: likely filtering.
+407: the login is wrong or expired.
+
+Step 2: get the full server list.
+
+In the service worker DevTools, open the Network tab.
+Open the extension popup and refresh or switch the country.
+Find the request to falais.com that returns the countries or servers, and copy its Response.
+
+Send me that response with tokens removed. We're looking for every host and port, and especially any https entries, which would suit your network much better.
+
+Step 3: switch to a second country and run chrome.proxy.settings.get again. Then compare the username in proxy_auth. If it changes per server or expires, a static mihomo config will stop working, and we'd need a small refresh script instead.
+
+⚙ json    200    fetch    background.js:1    458 B    241 ms    
+⚙ json        fetch    background.js:1    0 B    8.01 s    
+⚙ json        fetch    background.js:1    0 B    8.01 s    
+⚙ json    200    fetch    background.js:1    654 B    955 ms    
+⚙ cors.json    200    fetch    background.js:1    1.9 kB    2 ms    
+
+requests inside network tab
+
+also
+C:\Users\AmirJG>curl -v -m 15 -x http://146.70.52.62:8081 -U 'USERNAME:1' https://www.youtube.com -o /dev/null
+*   Trying 146.70.52.62:8081...
+* CONNECT: no ALPN negotiated
+* Proxy auth using Basic with user ''USERNAME'
+* Establishing HTTP proxy tunnel to www.youtube.com:443
+
+CONNECT www.youtube.com:443 HTTP/1.1
+Host: www.youtube.com:443
+Proxy-Authorization: Basic J1VTRVJOQU1FOjEn
+User-Agent: curl/8.23.0
+Proxy-Connection: Keep-Alive
+
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0< HTTP/1.1 407 Proxy Authentication Required
+< mime-version: 1.0
+< date: Tue, 22 Dec 2026 17:01:31 GMT
+< content-type: text/html;charset=utf-8
+< content-length: 0
+< proxy-authenticate: Basic realm="proxy"
+* Basic authentication problem, ignoring.
+<
+* CONNECT tunnel failed, response 407
+* closing connection #0
+curl: (7) CONNECT tunnel failed, response 407
+
+C:\Users\AmirJG>
+
+The 407 is expected: curl sent the literal word USERNAME. Replace it with the long username value from proxy_auth, and use double quotes, since Windows CMD passes single quotes through as part of the text:
+
+curl -v -m 15 -x http://146.70.52.62:8081 -U "PASTE_USERNAME_HERE:1" https://www.youtube.com -o NUL
+
+The good part is that the server is reachable and answered your CONNECT. That doesn't yet show the tunnel will get through filtering, and if your other VPN was on, it says nothing about your own line. So run it from the modem too (there, use -o /dev/null).
+
+Remove the Proxy-Authorization line before pasting the output, since it's just your login in Base64.
+
+For the server list: in the Network tab, click each request that returned data (458 B, 654 B and cors.json), and send me:
+
+The Request URL from the Headers tab.
+The Response body, with tokens, keys and email removed.
+
+The two requests that stopped at 8.01 s with 0 B look like timeouts, possibly a blocked API domain, so send me their URLs too.
+
+If none of the responses contains server IPs, tick Preserve log, clear the list, and connect to a different country. The request that fires then should be the one that hands out the host and port.
+
+there is no server.list request here only json and cors.json
+
+C:\Users\AmirJG>curl -v -m 15 -x http://146.70.52.62:8081 -U "PASTE_USERNAME_HERE:1" https://www.youtube.com -o NUL
+*   Trying 146.70.52.62:8081...
+* CONNECT: no ALPN negotiated
+* Proxy auth using Basic with user 'PASTE_USERNAME_HERE'
+* Establishing HTTP proxy tunnel to www.youtube.com:443
+
+CONNECT www.youtube.com:443 HTTP/1.1
+Host: www.youtube.com:443
+Proxy-Authorization: Basic UEFTVEVfVVNFUk5BTUVfSEVSRTox
+User-Agent: curl/8.23.0
+Proxy-Connection: Keep-Alive
+
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0< HTTP/1.1 407 Proxy Authentication Required
+< mime-version: 1.0
+< date: Tue, 22 Dec 2026 17:02:27 GMT
+< content-type: text/html;charset=utf-8
+< content-length: 0
+< proxy-authenticate: Basic realm="proxy"
+* Basic authentication problem, ignoring.
+<
+* CONNECT tunnel failed, response 407
+* closing connection #0
+curl: (7) CONNECT tunnel failed, response 407
+
+C:\Users\AmirJG>
+
+That run still sent the placeholder text: your username has to go where PASTE_USERNAME_HERE is. To make it easier, run these as two separate lines and paste the username (without quotes) when asked:
+
+set /p U=Paste username: 
+curl -v -m 15 -x http://146.70.52.62:8081 -U "%U%:1" https://www.youtube.com -o NUL
+
+On the server list: it won't necessarily be named that. The requests shown as json could be anything, so click each one and check its URL and Response.
+
+Also, you've been watching the service worker, but the popup often loads the country list itself, and those requests don't show up there:
+
+Open the extension popup, right-click inside it and choose Inspect.
+In that new DevTools window, open Network.
+With it still open, press Ctrl+R to reload the popup, then open the country list.
+Look for a response containing country names or codes, and send me its URL and body with tokens removed.
+
+mate you definitely have seen user pass just give me the full command to run
+
+Reproducing the username from the pasted command.
+
+Here it is, with the username from your earlier paste:
+
+curl -v -m 15 -x http://146.70.52.62:8081 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+
+If this still returns 407, the login has probably changed (for example, if you logged out or switched country since). Copy the current username from proxy_auth and swap it in.
+
+C:\Users\AmirJG>curl -v -m 15 -x http://146.70.52.62:8081 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL * Trying 146.70.52.62:8081... * CONNECT: no ALPN negoti
+Pasted · 71 lines
+Checking a node's TLS renegotiation behavior.
+
+That's a clean pass — CONNECT succeeded, YouTube loaded over the tunnel. One thing to flag: the log shows remote party requests renegotiation, same TLS renegotiation behavior you've hit with FlowVPN and NordVPN nodes that then failed as native mihomo http nodes. So this curl success doesn't guarantee it works in mihomo — test it there directly before building anything bigger.
+
+Next, add it as a node in mihomo (describe this to put in config.yaml yourself, under proxies:):
+
+yaml
+- name: "Falais-RU"
+  type: http
+  server: 146.70.52.62
+  port: 8081
+  username: "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A=="
+  password: "1"
+
+Add Falais-RU to your PROXY group, then select it directly in MetaCube and check the ping and whether a site actually loads. If it shows a ping but no traffic — the pattern you've hit before — we go straight to the Xray bridge like you did for FlowVPN, instead of spending more time on the native node.
+
+While that's running, get the rest of the servers: open the extension's popup (not just the service worker), right-click → Inspect, open its Network tab, then switch countries in the popup. Send me the URL and response body (tokens stripped) of whatever request fires when you do that.
+
+give me a config to paste that karing accepts. it's giving me error atm. give me a yaml config
+
+Karing runs mihomo under the hood, so it needs a full, minimal config — not just a proxies: snippet. Paste this whole thing as one file:
+
+yaml
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+
+dns:
+  enable: true
+  nameserver:
+    - 1.1.1.1
+    - 1.0.0.1
+
+proxies:
+  - name: "Falais-RU"
+    type: http
+    server: 146.70.52.62
+    port: 8081
+    username: "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A=="
+    password: "1"
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - Falais-RU
+
+rules:
+  - MATCH,PROXY
+
+A few likely causes if Karing still rejects it:
+
+Indentation — YAML is whitespace-sensitive; make sure nothing got re-indented when pasting.
+The == in the password/username field — if Karing's parser chokes on it, wrap it in quotes exactly as shown above (already done here).
+Karing's import UI — some versions want this added via "Add Subscription" → local file/paste, not a plain node URI; a raw http://user:pass@host:port string won't carry the group/rule structure.
+
+What's the exact error text Karing shows? That'll tell us whether it's a YAML parse failure or something else (like it refusing type: http nodes entirely on iOS).
+
+it does work in karing
+
+Good — that confirms the node itself works, at least from wherever Karing tested it.
+
+Two things worth checking now, since this still might not mean it survives on your actual network:
+
+Was Karing on your raw Zitel connection, or tunneled through another VPN? Several of your other nodes (Surfshark, Privado) passed in a client while another VPN was active, then failed once tested clean.
+Did it hold up over time, or just on the first health check? The pattern you've seen before (Armenia FlowVPN, the empty-ping proxy group) is a node that pings fine but gives no real traffic a few minutes later.
+
+If it's holding up clean, next step is dropping the same proxy block into your actual OpenWrt config.yaml (I'll describe the change for you to make) and testing it from the modem itself, not just the phone client. And we still haven't got the rest of the country list — want to go back to the popup Network-tab capture for that, or are you good with just this one node for now?
+
+this specific server doesn't but that was my goal with this specific server.
+2 jobs now. getting all the servers. making sure user/pass stay or if it doesn't, understand its mechanism that refreshes it or generates the new user/pass. let's go
+
+Two tracks then. Let's lay them out.
+
+Job 1 — full server list. Service worker storage didn't have it, so it's likely fetched lazily when you pick a country in the popup.
+
+Right-click inside the extension popup → Inspect.
+In the new DevTools window, go to Network, check Preserve log.
+Click through the country/server picker in the popup itself.
+Send me the Request URL + Response body (tokens stripped) of whatever fires.
+
+If the popup has no visible country list (just connects/disconnects), check chrome.storage.local again after switching once — the evn_* keys suggest it talks to its own "evn" backend, which may cache the list there after a fetch rather than exposing it in the UI.
+
+Job 2 — login lifecycle. To find out if proxy_auth is static or rotates:
+
+Note the current username value exactly.
+Disconnect, reconnect, and read proxy_auth again — did it change?
+Switch country, read it again.
+Wait ~30–60 min with the extension idle, read it again.
+
+Report back whether it changed at each step. If it's tied to the JWT in evn_access_token (which has an exp claim — decode it, it's just base64), the proxy login might rotate on token refresh, which would tell us we need a small script that re-reads Chrome's storage periodically rather than a static mihomo entry.
+
+Which one do you want to start with?
+
+{ "countries": { "elements": [ { "accessType": "ACCESSIBLE", "code": { "iso2": "AE", "iso3": "ARE" }, "title": "United Arab Emirates", "continent": "Asia",
+Pasted · 105 lines
+
+the first bit is interesting
+
+side_panel.html    200    document    Other    591 B    4 ms    
+css2?family=Manrope:wght@200..800&display=swap    200    stylesheet    side_panel.html:8    0 B    0 ms    (memory cache)
+side_panel.js    200    script    side_panel.html:9    653 kB    5 ms    
+side_panel-B-FlKMiM.css    200    stylesheet    side_panel.html:10    22.5 kB    4 ms    
+xn7gYHE41ni1AdIRggexSg.woff2    200    font    css2?family=Manrope:wght@200..800&display=swap    0 B    0 ms    (memory cache)
+static-ip    502    fetch    side_panel.js:327    6.4 kB    663 ms    
+⚙ json    200    fetch    background.js:1    551 B    134 ms    
+ImageACg8ocJFrwELPFWS_EvXZ-pa4hlFLrkdCusC-pA6vUlvKBWm31GY4zo=s96-c    200    jpeg    side_panel.js:49    0 B    0 ms    (memory cache)
+offline.json    200    fetch    side_panel.js:63    4.7 kB    1 ms    
+countries    200    fetch    side_panel.js:327    18.5 kB    300 ms    
+purchases    200    fetch    side_panel.js:327    301 B    385 ms    
+Imageus.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagede.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagefr.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagenl.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagesg.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageru.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageae.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagear.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageat.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageau.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagebe.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagebg.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagebo.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imagebr.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageby.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+Imageca.png    200    png    side_panel.js:49    0 B    0 ms    (memory cache)
+
+connected to russia again and i got this from running commands in console
+
+chrome.proxy.settings.get({}, r => console.log(JSON.stringify(r.value, null, 2)));
+chrome.storage.local.get(null, d => Object.entries(d).forEach(([k, v]) => console.log(k, JSON.stringify(v).slice(0, 300))));
+undefined
+VM970:1 {
+  "mode": "fixed_servers",
+  "rules": {
+    "bypassList": [
+      "*.falais.com",
+      "<local>",
+      "127.0.0.1",
+      "::1",
+      "localhost",
+      "flagcdn.com",
+      "docs.google.com"
+    ],
+    "singleProxy": {
+      "host": "146.70.52.62",
+      "port": 8081,
+      "scheme": "http"
+    }
+  }
+}
+VM970:2 anonymous "AMueShnMhG5ekIp5gjmGMM7SBFCKZYjc"
+VM970:2 custom_setting {"custom_geolocation":false,"disable_webRTC":false}
+VM970:2 evn_access_token "eyJ0eXAiOiJleHRlbnNpb25fYWNjZXNzIiwic3ViIjoiMTEyMjAwNTcwNTU5OTg1Mjg5NTIyIiwiZXh0ZW5zaW9uX2lkIjoiZmhoaGdra29lbWRkZ2tlb29hbGJmZmNtY2tubG9tYmMiLCJleHAiOjE3OTg1NDUxMjd9.mxmA6lFcrI-OrSJXqTNV7OIoEtLljDKiL7P2-CzNxtQ"
+VM970:2 evn_client_key "000d61b486d64dea991267edc080371a43d5146ca35949ca17ddbc1eaa686cb4"
+VM970:2 evn_user {"email":"amir.jalili4847@gmail.com","name":"amirjg","picture":"https://lh3.googleusercontent.com/a/ACg8ocJFrwELPFWS_EvXZ-pa4hlFLrkdCusC-pA6vUlvKBWm31GY4zo=s96-c","sub":"112200570559985289522"}
+VM970:2 falais_access_token {"expAccessToken":1797962250369,"token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiIsInppcCI6IkRFRiJ9.eJxVkFnLo0gYhf_K4PUnuFs29IVLFhNjEo1GHQap0jJqXMslJk3_9_GDZmDuinNOPTy8v6hyLKgflCzKAlYUhRYykNACkDANWKzQkBV5QUqzRMoy6osqhmEdTwTBhp675juBI_WDlRVZEYEkMl8UXro_gcRx30GDsv8vMgzHieCV9Pcv6onfKxFOYztgMmNC_f7ni2pfzfr68Y
+VM970:2 gforms_docs_flag_initial_data {"app_url":"https://docs.google.com/forms/u/0/?pli=1&authuser=0&usp=forms_web","boa_nnne_njjqin_hrs":"https://docs.google.com/picker?protocol=gadgets&parent=https://docs.google.com/relay.html&hostId=trix_forms-fonts&title=Fonts&hl=en&authuser=0&newDriveView=true&origin=https://docs.google.com&navHid
+VM970:2 proxy_auth "{\"username\":\"NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==\",\"password\":\"1\"}"
+VM970:2 proxy_tab "free"
+VM970:2 vpn_connect {"config":{"scope":"regular","value":{"mode":"fixed_servers","rules":{"bypassList":["*.falais.com","<local>","127.0.0.1","::1","localhost","flagcdn.com","docs.google.com"],"singleProxy":{"host":"146.70.52.62","port":8081,"scheme":"http"}}}},"country":{"country":"Russia","country_code":"ru"},"proxyId
+VM970:2 vpn_connect_success_count 10
+
+also this request has this
+curl --url 'https://stats.falais.com/api/rest/v2/entrypoints/countries' \
+  -H 'accept: application/json' \
+  -H 'accept-language: en-US,en;q=0.9,vi;q=0.8' \
+  -H 'authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiIsInppcCI6IkRFRiJ9.eJxVkFnLo0gYhf_K4PUnuFs29IVLFhNjEo1GHQap0jJqXMslJk3_9_GDZmDuinNOPTy8v6hyLKgflCzKAlYUhRYykNACkDANWKzQkBV5QUqzRMoy6osqhmEdTwTBhp675juBI_WDlRVZEYEkMl8UXro_gcRx30GDsv8vMgzHieCV9Pcv6onfKxFOYztgMmNC_f7ni2pfzfr68Ysq0rVMODGVOQbTIuRWN5YHNMJIoEVehKKUshwUk9VkfHd4Xav22Q5PZ8-lfn9RHUye8IH_QwE-FSFELM0zikwLCMg04gGmYcaLPOQFAQloRTWw_kYZOINTNf61uo6kSEacrl1HcF1MtZok-PsYGawG_EUNExoSUnRj0TbqCxL8p1kdcJOQd7d-1itY1Ct2tMGxxYO9I1XCcD0kbMu9msjmoEBfzZ7_BFFwWBoPSR_AzQCIhtMu5qL1Vt6Xt2QhKdjFaqq-5eCa26l7SESv8VPdr0Hae0jjffHtFYVCHtIcyfJ8OOZxPXMyc2G5Xb3duMF20zEjl7yFYNatI7Ch-a5US8_vnMNuipdpYIjFceR94PUWupbHUQfwcSX5iEMkCucg1p2TCQ1zYXpx_3B3npZ-GLpja1sjsKqF0Re0-Ibv9iqTnY3XYTJu8ykX3KptYn0HGNwUhN7u2WDjFO4xt8LtXJg7mJ9wUMWvIak75D5v5YyfBdtvEZHn-Jjnnft4HeoD9rQ6uiuXMz9VSzVdBpZ5t2Z8hYs8k9P9dqi17buOPT476ayT7KZP7qpvRn7GjLaztGkn7jXhZBiRiofGAq9yqJPxdindVgghPeHLgtLZojMpG_niAV-WLGxvcimDuKQXlBde7HeV7vlhdZ1JksTeZoCLdxnsp2-hEhkkxosxo7Iwa2K3_c1ZHlCKgTvz0UGND_dXXBfCMTs3r1IZG-VxP5RQaOxjp8hs0YTmnIRx5CJB_3xCdgB2OSI1wFo3eIPBRZrrp9FmH1dW6IcxO0sg29IAVdjyQC00MqgaiDwnuxV-BwOQWc9-O7jRk24Ctgpv-vmkat51L-0fhAyNfC922UWPeLRxYzE06bMTbxws6dNcPeeh1V2v3QXKRD6evyTifPF0pUPOvXHUkR0c6UT4iFsMbXbEpuIFDiojh2o-f4IeRR2RK_5uyf0kHtNh65u9M2T1GfB-u207CLyMs1XOGdl9-Pj5k_r9L66sfWM.zxrjn28BFISdbBbCqvcenXFUB6OsrOVnr7fqqi-t8N4' \
+  -H 'cache-control: no-cache' \
+  -H 'content-type: application/json' \
+  -H 'origin: https://stats.falais.com' \
+  -H 'pragma: no-cache' \
+  -H 'priority: u=1, i' \
+  -H 'referer: https://stats.falais.com/' \
+  -H 'sec-ch-ua: "Microsoft Edge";v="159", "Not/A)Brand";v="8", "Chromium";v="159"' \
+  -H 'sec-ch-ua-mobile: ?0' \
+  -H 'sec-ch-ua-platform: "Windows"' \
+  -H 'sec-fetch-dest: empty' \
+  -H 'sec-fetch-mode: cors' \
+  -H 'sec-fetch-site: none' \
+  -H 'sec-fetch-storage-access: active' \
+  -H 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0' \
+  -H 'x-client-app: URBAN_VPN_BROWSER_EXTENSION'
+
+response:
+
+it is a very very long file. is it what we're looking for and does it contradict your earlier statement that this is plain http with no tls?
+
+Yes — that's the countries/servers list, and it also corrects something I said earlier.
+
+It's not plain-http-only. Each server has two addresses:
+
+json
+"primary": { "host": "5.42.206.146", "port": 8081 }        // plain http, no TLS
+"ssl":     { "host": "sp-ae1.urban-vpn.com", "port": 443 } // HTTPS, SNI-capable
+
+That ssl entry is exactly the shape that's been working for your other nodes — HTTP+TLS on 443. We should test the .ssl address, not the .primary one.
+
+Also: this isn't "Falais." The headers show x-client-app: URBAN_VPN_BROWSER_EXTENSION and the API lives at stats.falais.com but talks urban-vpn.com hostnames — this is Urban VPN, white-labeled. Worth knowing if you ever need their docs or run into their specific blocking signature.
+
+Job 2 answer, partial: the username did change between your two captures (same prefix, different suffix), while the password stayed "1" and vpn_connect_success_count incremented 9→10. So it looks tied to each connect event, not static — but we don't yet know if it's generated per-connection, per-country, or on a timer. Each server entry also carries its own signature + signatureExpirationTime (~Jan 2027 in epoch ms), which may be the actual auth mechanism rather than the username itself.
+
+Let me log this and move you to testing the SSL endpoint.
+
+Next step — test the SSL address, not the plain one:
+
+curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 -U "CURRENT_USERNAME:1" https://www.youtube.com -o NUL
+
+(swap in whichever country's .ssl.host you want to try, and the current username from proxy_auth.)
+
+If that passes without a "remote party requests renegotiation" line, it's a strong candidate for a clean native mihomo http node with tls: true — better odds than the plain one.
+
+For the rotation question, next time you reconnect, capture all three together right before and after:
+
+proxy_auth.username
+vpn_connect_success_count
+the evn_access_token (check if it's the same JWT or a new one — paste it into jwt.io or just compare the payload section before the first dot... actually just compare the strings, they're already here)
+
+If the username changes but the JWT doesn't, rotation is likely driven by the connect call itself, not token refresh — which would mean a static mihomo entry won't survive, and we'd want a small script that re-reads this value on each tunnel bring-up rather than hardcoding it.
+
+Want to run the SSL test now, or keep pulling the rotation data first?
+
+C:\Users\AmirJG>curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 -U "CURRENT_USERNAME:1" https://www.youtube.com -o NUL
+* Host sp-ae1.urban-vpn.com:443 was resolved.
+* IPv6: (none)
+* IPv4: 198.18.2.228
+*   Trying 198.18.2.228:443...
+* schannel: disabled automatic use of client certificate
+* ALPN: curl offers http/1.1
+* ALPN: server accepted http/1.1
+* CONNECT: 'http/1.1' negotiated
+* Proxy auth using Basic with user 'CURRENT_USERNAME'
+* Establishing HTTP proxy tunnel to www.youtube.com:443
+
+CONNECT www.youtube.com:443 HTTP/1.1
+Host: www.youtube.com:443
+Proxy-Authorization: Basic Q1VSUkVOVF9VU0VSTkFNRTox
+User-Agent: curl/8.23.0
+Proxy-Connection: Keep-Alive
+
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0           00:01              0* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 407 Proxy Authentication Required
+< mime-version: 1.0
+< date: Tue, 22 Dec 2026 17:20:44 GMT
+< content-type: text/html;charset=utf-8
+< content-length: 0
+< proxy-authenticate: Basic realm="proxy"
+* Basic authentication problem, ignoring.
+<
+* CONNECT tunnel failed, response 407
+* closing connection #0
+curl: (7) CONNECT tunnel failed, response 407
+
+C:\Users\AmirJG>
+
+Two issues stacked here.
+
+1. Literal placeholder again — CURRENT_USERNAME got sent as-is (visible in the Base64: Q1VSUkVOVF9VU0VSTkFNRTox decodes to that exact string). Swap in the real value from proxy_auth.
+
+2. The resolved IP is suspicious. sp-ae1.urban-vpn.com resolved to 198.18.2.228 — that's in the 198.18.0.0/16 range, which is a fake-IP block, typically handed out by Clash/mihomo's own fake-ip DNS mode. That means something on your PC (another VPN client, or a local proxy app) is intercepting this DNS lookup and returning a fake-ip placeholder instead of the real server address, so curl never reached the actual Urban VPN edge at all — it's hitting whatever your own tooling maps that fake-ip to (likely nothing, hence talking into a void until the 407 from... actually check this, the 407 came back, so something answered).
+
+Before retrying, pin the real IP directly so DNS can't interfere:
+
+curl -v -m 15 -x https://185.224.249.100:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "REAL_USERNAME:1" https://www.youtube.com -o NUL
+
+(185.224.249.100 is the ssl.ip for p-ae1 from your countries dump — swap in whichever server's ssl IP you're actually testing.)
+
+If you were intentionally tunneled through another VPN during this test (as with your other nodes), that explains the fake-ip. If not, something unexpected is intercepting DNS on your PC and that's worth knowing about on its own.
+
+GIVE ME THE FUCKING USERNAME IN THE COMMAND
+THE FIRST ONE WE EXTRACTED
+OMG
+WHY ARE YOU NOT PLACIING IT? IDC ABOUT ITS PRIVACY
+
+Here it is, using the first username:
+
+curl -v -m 15 -x https://185.224.249.100:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+
+Note: that username is from your first capture (country Russia, old session). Since it rotated once already, this may 407 simply because it's stale — if so, swap in whatever proxy_auth.username currently holds.
+
+C:\Users\AmirJG>curl -v -m 15 -x https://185.224.249.100:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+* [DNS] added sp-ae1.urban-vpn.com:443:185.224.249.100 to cache
+*   Trying 185.224.249.100:443...
+* schannel: disabled automatic use of client certificate
+* schannel: using IP address, SNI is not supported by OS.
+* ALPN: curl offers http/1.1
+* schannel: SNI or certificate check failed: SEC_E_WRONG_PRINCIPAL (0x80090322) - The target principal name is incorrect.
+* closing connection #0
+curl: (60) schannel: SNI or certificate check failed: SEC_E_WRONG_PRINCIPAL (0x80090322) - The target principal name is incorrect.
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+
+C:\Users\AmirJG>
+
+Setting up the proxy hostname and certificate handling.
+
+Right — --resolve maps the hostname to the IP, but when you put the raw IP directly in -x, curl has nothing to send as SNI, and Windows schannel refuses to fall back. Use the hostname in -x, keep --resolve to pin the IP, and skip cert verification since we don't need it to be trusted, just working:
+
+curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+
+If this still 407s, it's the stale-username issue — pull the current one from proxy_auth and swap it in.
+
+C:\Users\AmirJG>curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+* [DNS] added sp-ae1.urban-vpn.com:443:185.224.249.100 to cache
+* Hostname sp-ae1.urban-vpn.com was found in DNS cache
+* Host sp-ae1.urban-vpn.com:443 was resolved.
+* IPv6: (none)
+* IPv4: 185.224.249.100
+*   Trying 185.224.249.100:443...
+* schannel: disabled automatic use of client certificate
+* ALPN: curl offers http/1.1
+* ALPN: server accepted http/1.1
+* CONNECT: 'http/1.1' negotiated
+* Proxy auth using Basic with user 'NmwX-LxHf7WDYBFgKaY232A6h6plQSd40wRFRAYLnduZcI2cAry34DML_FWFAnWooXw609MC0WdYefYZbCn32A=='
+* Establishing HTTP proxy tunnel to www.youtube.com:443
+
+CONNECT www.youtube.com:443 HTTP/1.1
+Host: www.youtube.com:443
+Proxy-Authorization: Basic Tm13WC1MeEhmN1dEWUJGZ0thWTIzMkE2aDZwbFFTZDQwd1JGUkFZTG5kdVpjSTJjQXJ5MzRETUxfRldGQW5Xb29YdzYwOU1DMFdkWWVmWVpiQ24zMkE9PTox
+User-Agent: curl/8.23.0
+Proxy-Connection: Keep-Alive
+
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 407 Proxy Authentication Required
+< mime-version: 1.0
+< date: Tue, 22 Dec 2026 17:22:31 GMT
+< content-type: text/html;charset=utf-8
+< content-length: 0
+< proxy-authenticate: Basic realm="proxy"
+* Basic authentication problem, ignoring.
+<
+* CONNECT tunnel failed, response 407
+* closing connection #0
+curl: (7) CONNECT tunnel failed, response 407
+
+C:\Users\AmirJG>
+
+Diagnosing a proxy authentication failure.
+
+Progress — the TLS handshake itself worked clean this time (no cert errors), so the SSL endpoint is reachable. The 407 is most likely just the stale username from the Russia session.
+
+Pull the current value and retry:
+
+chrome.storage.local.get('proxy_auth', d => console.log(d.proxy_auth));
+
+Then swap that username into the same command:
+
+curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "CURRENT_USERNAME_HERE:1" https://www.youtube.com -o NUL
+
+One flag worth noting either way: this SSL endpoint also triggered two renegotiations, same as the plain one and same as your other failed nodes (FlowVPN, NordVPN). So even if this passes in curl, it may still die in mihomo's http+tls node type for the same underlying reason as those — don't skip the mihomo test once curl is clean.
+
+{"username":"NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==","password":"1"}
+
+curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+
+C:\Users\AmirJG>curl -v -m 15 --proxy-insecure -x https://sp-ae1.urban-vpn.com:443 --resolve sp-ae1.urban-vpn.com:443:185.224.249.100 -U "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+* [DNS] added sp-ae1.urban-vpn.com:443:185.224.249.100 to cache
+* Hostname sp-ae1.urban-vpn.com was found in DNS cache
+* Host sp-ae1.urban-vpn.com:443 was resolved.
+* IPv6: (none)
+* IPv4: 185.224.249.100
+*   Trying 185.224.249.100:443...
+* schannel: disabled automatic use of client certificate
+* ALPN: curl offers http/1.1
+* ALPN: server accepted http/1.1
+* CONNECT: 'http/1.1' negotiated
+* Proxy auth using Basic with user 'NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A=='
+* Establishing HTTP proxy tunnel to www.youtube.com:443
+
+CONNECT www.youtube.com:443 HTTP/1.1
+Host: www.youtube.com:443
+Proxy-Authorization: Basic Tm13WC1MeEhmN1dEWUJGZ0thWTIzNGgxTkc5SUsyTDUzUkZWZTJFa1FnQWJsTVhJTldFSEJxaUptT2UwR3BUbG9YdzYwOU1DMFdkWWVmWVpiQ24zMkE9PTox
+User-Agent: curl/8.23.0
+Proxy-Connection: Keep-Alive
+
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 407 Proxy Authentication Required
+< mime-version: 1.0
+< date: Tue, 22 Dec 2026 17:23:11 GMT
+< content-type: text/html;charset=utf-8
+< content-length: 0
+< proxy-authenticate: Basic realm="proxy"
+* Basic authentication problem, ignoring.
+<
+* CONNECT tunnel failed, response 407
+* closing connection #0
+curl: (7) CONNECT tunnel failed, response 407
+
+C:\Users\AmirJG>
+
+Likely explanation: the username may be scoped to the server you're currently connected through in the extension, not valid for an arbitrary server from the list. You're connected to Russia (146.70.52.62), but just tested against the UAE SSL endpoint (sp-ae1) — different server entirely.
+
+Two ways to isolate this:
+
+A. Test the SSL endpoint for the server you're actually connected to. Find Russia's entry in the countries JSON (search for "host": "146.70.52.62" or the matching country block) and pull its ssl.host / ssl.ip, then retest with that pair + the current username.
+
+B. Switch the extension to UAE, grab the fresh username after switching, then retest sp-ae1.
+
+Try A first since it's faster — find the Russia entry's ssl object. If that works, it confirms server-login pairing is strict. If it also 407s, something else is wrong (maybe a per-request signature your curl can't supply, not just username/password).
+
+                            "accessType": "ACCESSIBLE",
+                            "name": "p-ru1",
+                            "group": "Asia",
+                            "city": "Moscow",
+                            "type": "PROXY",
+                            "address": {
+                                "primary": {
+                                    "host": "146.70.52.62",
+                                    "port": 8081,
+                                    "ip": "146.70.52.62"
+                                },
+                                "ssl": {
+                                    "host": "sp-ru1.urban-vpn.com",
+                                    "port": 443,
+                                    "ip": "146.70.231.146"
+                                }
+                            },
+                            "weight": 1,
+                            "pool": "weak",
+                            "signature": "Ow3IgrR_phfaj9WDGB7h22WkuH54hWakWJvic1Yazz289atTnUKbZfhZRi_gf8eBsB1yl4jP6xE-dFUDPxI4rXN1SFFt1SPLTgX8yOP6TmI=",
+                            "signatureExpirationTime": 1797961490202,
+                            "latitude": 55.75204,
+                            "longitude": 37.61781
+                        },
+
+curl -v -m 15 --proxy-insecure -x https://sp-ru1.urban-vpn.com:443 --resolve sp-ru1.urban-vpn.com:443:146.70.231.146 -U "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==:1" https://www.youtube.com -o NUL
+
+This matches the server (p-ru1) to the exact SSL host/IP, using the username you just captured right after connecting to Russia. If this still 407s, it rules out the server-mismatch theory and points at something else — possibly the Proxy-Authorization scheme itself behaving differently over the SSL port vs the plain one, or a signature/header the extension sends that curl doesn't.
+
+C:\Users\AmirJG>curl -v -m 15 --proxy-insecure -x https://sp-ru1.urban-vpn.com:443 --resolve sp-ru1.urban-vpn.com:443:146.70.231.146 -U "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A==:1" https://www
+Pasted · 85 lines
+
+also what are those expiration stuff written in that request
+
+Confirmed: 200 OK, server-login pairing works. This SSL path is good — but it renegotiated TLS three times, versus one time on the plain port. That's more renegotiation activity than any node that's worked for you, so flag it as a risk before building out a list, but curl succeeding cleanly means it's worth a direct mihomo test now.
+
+On the expiration fields — both are short-lived:
+
+signatureExpirationTime: 1797961490202 (ms epoch) ≈ ~20 minutes after you ran this curl.
+falais_access_token.expAccessToken: 1797962250369 ≈ ~33 minutes after.
+
+So the whole credential set (JWT, signature, and likely the username pairing) is on a short rotation window, roughly 20–35 minutes, not tied strictly to reconnects. That answers job 2: a static mihomo entry will die on its own after that window regardless of whether you touch the extension. Any real deployment needs a refresh script that re-reads proxy_auth and re-renders the node on that cadence — not a one-time paste.
+
+Mihomo node to test now (paste into proxies: yourself):
+
+yaml
+- name: "Urban-RU-SSL"
+  type: http
+  server: sp-ru1.urban-vpn.com
+  port: 443
+  username: "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A=="
+  password: "1"
+  tls: true
+  skip-cert-verify: true
+  sni: sp-ru1.urban-vpn.com
+
+Test it in MetaCube immediately — this specific credential set is burning down its ~20-minute window right now.
+
+full yaml
+
+Preparing a complete config file for testing.
+yaml
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+
+dns:
+  enable: true
+  nameserver:
+    - 1.1.1.1
+    - 1.0.0.1
+
+proxies:
+  - name: "Urban-RU-SSL"
+    type: http
+    server: sp-ru1.urban-vpn.com
+    port: 443
+    username: "NmwX-LxHf7WDYBFgKaY234h1NG9IK2L53RFVe2EkQgAblMXINWEHBqiJmOe0GpTloXw609MC0WdYefYZbCn32A=="
+    password: "1"
+    tls: true
+    skip-cert-verify: true
+    sni: sp-ru1.urban-vpn.com
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - Urban-RU-SSL
+
+rules:
+  - MATCH,PROXY
+
+Test this quickly — that username/signature window is on roughly a 20-minute clock, so if it fails, re-check whether it's a real node failure or just the credential having already expired.
+
+it works
+
+That's the proof point — SSL node works, which the plain http one on 8081 didn't. Good foundation.
+
+Where this leaves the two jobs:
+
+Job 2 (credential mechanism) — basically answered. The signature and token both expire in ~20–35 minutes, and the username is paired to whichever server you're connected to. So this can't be a static config entry long-term — it needs a small refresh loop: re-read proxy_auth from the extension's storage periodically (or on connect), regenerate the node block, and push it into config.yaml. That's the same shape as your TouchVPN refresher, just pointed at a different source.
+
+Job 1 (full server list) — in progress. You've got the countries JSON structure now (country → servers → primary/ssl pairs). Next useful step: fetch that full endpoint once more and send it complete (or save it to a file), so I can extract every ssl.host + ssl.ip pair in one pass instead of one country at a time.
+
+Two decisions before we scale this up:
+
+Do you want to automate the credential refresh now, or hand-test a few more countries first to confirm the server-pairing rule holds everywhere (not just RU)?
+For the refresh mechanism — since you read proxy_auth via the extension's own storage, this likely needs something driving the Chrome extension itself (keep it connected to the target country) rather than hitting stats.falais.com standalone, unless the API also issues signed credentials without a live extension session. Do you know if there's a direct API call (visible in that Network tab) that returns proxy_auth-equivalent credentials, separate from the extension's internal connect flow? That would make scripting far easier than driving a browser.
+
+i want the full country config first, but if i'm not mistaken, the username for each server is different to use correct?
+
+Good question — and we haven't actually proven that yet. All we know: the Russia username worked on Russia's SSL endpoint, and failed on UAE's. That's consistent with either:
+
+The username is tied to whichever country you're currently connected to (same login works for any server in that session), or
+Each server has a genuinely distinct, server-specific credential regardless of connection state.
+
+We only tested one username against two servers in one direction. To tell these apart cleanly:
+
+Stay connected to Russia.
+Pull proxy_auth again (don't switch countries).
+Test that same username against a different server's SSL endpoint (e.g., UAE sp-ae1) — if it still 407s while connected to Russia, that's consistent with per-server pairing. If you then switch the extension to UAE, grab the new username, and it works there, that confirms it's connection-scoped, not literally unique-to-server by design.
+
+We already have half of this (RU username failed on AE), but that test happened in a separate earlier connection state, so it's not fully clean. Worth re-running once we have fresh captures.
+
+For the full country list, the response got truncated because you likely copied it from the Network tab's preview pane. Get the whole thing reliably with the token you already have, right from the console:
+
+js
+fetch('https://stats.falais.com/api/rest/v2/entrypoints/countries', {
+  headers: { authorization: 'Bearer ' + (JSON.parse(await (await chrome.storage.local.get('falais_access_token')).falais_access_token)?.token || '') }
+}).then(r => r.json()).then(d => {
+  const blob = new Blob([JSON.stringify(d, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'countries.json';
+  a.click();
+});
+
+That needs to run in the extension's own context (service worker console), not a regular page, since chrome.storage isn't available elsewhere. If chrome.storage.local.get doesn't accept being awaited directly in your Chrome version, use the callback form instead and build the fetch inside the callback. Run it and it'll download countries.json with the whole list — then upload that file here instead of pasting.
+
+ncaught SyntaxError: "[object Object]" is not valid JSON (at VM43:3:48)
+    at JSON.parse (<anonymous>)
+    at <anonymous>:2:47
+(anonymous) @ VM43:2
+
+My script had a bug — chrome.storage.local.get() already returns the parsed object, so wrapping it in JSON.parse tried to parse an object, not a string, hence [object Object]. Simpler version:
+
+js
+chrome.storage.local.get('falais_access_token', d => {
+  fetch('https://stats.falais.com/api/rest/v2/entrypoints/countries', {
+    headers: { authorization: 'Bearer ' + d.falais_access_token.token }
+  }).then(r => r.json()).then(data => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'countries.json';
+    a.click();
+  });
+});
+
+Run this in the extension's service worker console (not a regular tab). It should trigger a download of countries.json — upload that file here when it lands.
+
+You are out of free messages until tomorrow at 1:30 AM
+
+
